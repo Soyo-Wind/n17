@@ -14,7 +14,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: build
-      run: clang main.c -o neid -O3 -lncurses -flto
+      run: clang main.c -o neid -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
     - name: Upload
       uses: actions/upload-artifact@v7
       with:
