@@ -1,8 +1,12 @@
+#define _XOPEN_SOURCE_EXTENDED
+#include <locale.h>
 #include <ncurses.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
+#include <wctype.h>
 
 #define MAX_LINES 4096
 #define MAX_LINE_LEN 2048
@@ -10,21 +14,21 @@
 
 typedef struct {
     int y;
-    int x;
+    int x; // 文字（wchar_t）単位のインデックス
 } Pos;
 
 typedef struct {
     char filename[512];
     bool has_filename;
-    char lines[MAX_LINES][MAX_LINE_LEN];
+    wchar_t lines[MAX_LINES][MAX_LINE_LEN];
     int line_count;
-    bool is_insert;      // false = CMD, true = INS
+    bool is_insert; // false = CMD, true = INS
     int cy;
-    int cx;
+    int cx;         // 文字（wchar_t）単位のカーソル位置
     bool has_anchor;
     Pos anchor;
-    char clipboard[MAX_CLIP_LEN];
-    char status[256];
+    wchar_t clipboard[MAX_CLIP_LEN];
+    wchar_t status[256];
 } Editor;
 
 static int clamp_int(int v, int lo, int hi) {
@@ -39,21 +43,39 @@ static int pos_cmp(Pos a, Pos b) {
     return 0;
 }
 
-static void editor_set_status(Editor *ed, const char *msg) {
-    snprintf(ed->status, sizeof(ed->status), "%s", msg);
+static int char_display_width(wchar_t wc) {
+    if (wc == L'\t') return 4;
+    int w = wcwidth(wc);
+    return (w > 0) ? w : 1;
+}
+
+/* 行の先頭から idx 文字目までの画面表示幅（セル数）を返す */
+static int line_cols_up_to(const wchar_t *line, int idx) {
+    int len = (int)wcslen(line);
+    if (idx > len) idx = len;
+    int cols = 0;
+    for (int i = 0; i < idx; i++) {
+        cols += char_display_width(line[i]);
+    }
+    return cols;
+}
+
+static void editor_set_status(Editor *ed, const wchar_t *msg) {
+    wcsncpy(ed->status, msg, MAX_CLIP_LEN < 256 ? MAX_CLIP_LEN : 255);
+    ed->status[255] = L'\0';
 }
 
 static void editor_clamp_cursor(Editor *ed) {
     ed->cy = clamp_int(ed->cy, 0, ed->line_count - 1);
-    int len = (int)strlen(ed->lines[ed->cy]);
+    int len = (int)wcslen(ed->lines[ed->cy]);
     ed->cx = clamp_int(ed->cx, 0, len);
 }
 
 static void editor_load(Editor *ed, const char *filename) {
     memset(ed, 0, sizeof(*ed));
     ed->line_count = 1;
-    ed->lines[0][0] = '\0';
-    editor_set_status(ed, "i:INS Esc:CMD Arrows:Move v/Ctrl+V:Select c/x/p:Copy/Del/Paste Ctrl+S:Save Ctrl+Q:Quit");
+    ed->lines[0][0] = L'\0';
+    editor_set_status(ed, L"i:INS Esc:CMD Arrows:Move v/Ctrl+V:Select c/x/p:Copy/Del/Paste Ctrl+S:Save Ctrl+Q:Quit");
 
     if (!filename) return;
     snprintf(ed->filename, sizeof(ed->filename), "%s", filename);
@@ -63,39 +85,43 @@ static void editor_load(Editor *ed, const char *filename) {
     if (!fp) return;
 
     ed->line_count = 0;
-    char buf[MAX_LINE_LEN];
+    char buf[MAX_LINE_LEN * 4];
     while (ed->line_count < MAX_LINES && fgets(buf, sizeof(buf), fp)) {
         size_t n = strlen(buf);
         while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) {
             buf[--n] = '\0';
         }
-        snprintf(ed->lines[ed->line_count], MAX_LINE_LEN, "%s", buf);
+        mbstowcs(ed->lines[ed->line_count], buf, MAX_LINE_LEN);
+        ed->lines[ed->line_count][MAX_LINE_LEN - 1] = L'\0';
         ed->line_count++;
     }
     fclose(fp);
 
     if (ed->line_count == 0) {
         ed->line_count = 1;
-        ed->lines[0][0] = '\0';
+        ed->lines[0][0] = L'\0';
     }
 }
 
 static void editor_save(Editor *ed) {
     if (!ed->has_filename) {
-        editor_set_status(ed, "No filename specified (pass filename as argument)");
+        editor_set_status(ed, L"ファイル名が指定されていません（引数にファイル名を渡してください）");
         return;
     }
     FILE *fp = fopen(ed->filename, "w");
     if (!fp) {
-        editor_set_status(ed, "Failed to open file for writing");
+        editor_set_status(ed, L"ファイルの書き込みに失敗しました");
         return;
     }
+    char mb_buf[MAX_LINE_LEN * 4];
     for (int i = 0; i < ed->line_count; i++) {
-        fprintf(fp, "%s\n", ed->lines[i]);
+        wcstombs(mb_buf, ed->lines[i], sizeof(mb_buf));
+        fprintf(fp, "%s\n", mb_buf);
     }
     fclose(fp);
-    char msg[300];
-    snprintf(msg, sizeof(msg), "Saved: %s", ed->filename);
+
+    wchar_t msg[300];
+    swprintf(msg, 300, L"保存しました: %s", ed->filename);
     editor_set_status(ed, msg);
 }
 
@@ -115,37 +141,37 @@ static void editor_toggle_selection(Editor *ed) {
         ed->has_anchor = true;
         ed->anchor.y = ed->cy;
         ed->anchor.x = ed->cx;
-        editor_set_status(ed, "Selection ON (move with arrows)");
+        editor_set_status(ed, L"選択開始（矢印キーで範囲を指定）");
     } else {
         ed->has_anchor = false;
-        editor_set_status(ed, "Selection OFF");
+        editor_set_status(ed, L"選択解除");
     }
 }
 
 static void editor_copy_selection(Editor *ed) {
     if (!ed->has_anchor) {
-        editor_set_status(ed, "Nothing selected");
+        editor_set_status(ed, L"範囲が選択されていません");
         return;
     }
     Pos s, e;
     editor_get_bounds(ed, &s, &e);
     size_t pos = 0;
-    ed->clipboard[0] = '\0';
+    ed->clipboard[0] = L'\0';
 
     for (int y = s.y; y <= e.y; y++) {
-        int len = (int)strlen(ed->lines[y]);
+        int len = (int)wcslen(ed->lines[y]);
         int from = (y == s.y) ? clamp_int(s.x, 0, len) : 0;
         int to = (y == e.y) ? clamp_int(e.x, 0, len) : len;
         for (int x = from; x < to && pos + 2 < MAX_CLIP_LEN; x++) {
             ed->clipboard[pos++] = ed->lines[y][x];
         }
         if (y < e.y && pos + 2 < MAX_CLIP_LEN) {
-            ed->clipboard[pos++] = '\n';
+            ed->clipboard[pos++] = L'\n';
         }
     }
-    ed->clipboard[pos] = '\0';
+    ed->clipboard[pos] = L'\0';
     ed->has_anchor = false;
-    editor_set_status(ed, "Copied selection");
+    editor_set_status(ed, L"選択範囲をコピーしました");
 }
 
 static bool editor_delete_selection(Editor *ed) {
@@ -154,8 +180,8 @@ static bool editor_delete_selection(Editor *ed) {
     editor_get_bounds(ed, &s, &e);
 
     if (s.y == e.y) {
-        char *line = ed->lines[s.y];
-        int len = (int)strlen(line);
+        wchar_t *line = ed->lines[s.y];
+        int len = (int)wcslen(line);
         int sx = clamp_int(s.x, 0, len);
         int ex = clamp_int(e.x, 0, len);
         if (sx > ex) {
@@ -163,20 +189,21 @@ static bool editor_delete_selection(Editor *ed) {
             sx = ex;
             ex = tmp;
         }
-        memmove(line + sx, line + ex, (size_t)(len - ex + 1));
+        wmemmove(line + sx, line + ex, (size_t)(len - ex + 1));
     } else {
-        char prefix[MAX_LINE_LEN];
-        char suffix[MAX_LINE_LEN];
-        snprintf(prefix, sizeof(prefix), "%.*s", s.x, ed->lines[s.y]);
-        snprintf(suffix, sizeof(suffix), "%s", ed->lines[e.y] + e.x);
+        wchar_t prefix[MAX_LINE_LEN];
+        wchar_t suffix[MAX_LINE_LEN];
+        wcsncpy(prefix, ed->lines[s.y], (size_t)s.x);
+        prefix[s.x] = L'\0';
+        wcscpy(suffix, ed->lines[e.y] + e.x);
 
-        char merged[MAX_LINE_LEN];
-        snprintf(merged, sizeof(merged), "%s%s", prefix, suffix);
-        snprintf(ed->lines[s.y], MAX_LINE_LEN, "%s", merged);
+        wchar_t merged[MAX_LINE_LEN];
+        swprintf(merged, MAX_LINE_LEN, L"%ls%ls", prefix, suffix);
+        wcscpy(ed->lines[s.y], merged);
 
         int remove_count = e.y - s.y;
         for (int y = s.y + 1; y + remove_count < ed->line_count; y++) {
-            snprintf(ed->lines[y], MAX_LINE_LEN, "%s", ed->lines[y + remove_count]);
+            wcscpy(ed->lines[y], ed->lines[y + remove_count]);
         }
         ed->line_count -= remove_count;
     }
@@ -191,16 +218,16 @@ static bool editor_delete_selection(Editor *ed) {
 static void editor_move(Editor *ed, int dy, int dx) {
     if (dy != 0) {
         ed->cy = clamp_int(ed->cy + dy, 0, ed->line_count - 1);
-        ed->cx = clamp_int(ed->cx, 0, (int)strlen(ed->lines[ed->cy]));
+        ed->cx = clamp_int(ed->cx, 0, (int)wcslen(ed->lines[ed->cy]));
     } else if (dx < 0) {
         if (ed->cx > 0) {
             ed->cx--;
         } else if (ed->cy > 0) {
             ed->cy--;
-            ed->cx = (int)strlen(ed->lines[ed->cy]);
+            ed->cx = (int)wcslen(ed->lines[ed->cy]);
         }
     } else if (dx > 0) {
-        int len = (int)strlen(ed->lines[ed->cy]);
+        int len = (int)wcslen(ed->lines[ed->cy]);
         if (ed->cx < len) {
             ed->cx++;
         } else if (ed->cy < ed->line_count - 1) {
@@ -210,13 +237,13 @@ static void editor_move(Editor *ed, int dy, int dx) {
     }
 }
 
-static void editor_insert_char(Editor *ed, char ch) {
+static void editor_insert_wchar(Editor *ed, wchar_t wc) {
     if (ed->has_anchor) editor_delete_selection(ed);
-    char *line = ed->lines[ed->cy];
-    int len = (int)strlen(line);
+    wchar_t *line = ed->lines[ed->cy];
+    int len = (int)wcslen(line);
     if (len + 1 >= MAX_LINE_LEN) return;
-    memmove(line + ed->cx + 1, line + ed->cx, (size_t)(len - ed->cx + 1));
-    line[ed->cx] = ch;
+    wmemmove(line + ed->cx + 1, line + ed->cx, (size_t)(len - ed->cx + 1));
+    line[ed->cx] = wc;
     ed->cx++;
 }
 
@@ -224,15 +251,15 @@ static void editor_insert_newline(Editor *ed) {
     if (ed->has_anchor) editor_delete_selection(ed);
     if (ed->line_count >= MAX_LINES) return;
 
-    char *line = ed->lines[ed->cy];
-    char tail[MAX_LINE_LEN];
-    snprintf(tail, sizeof(tail), "%s", line + ed->cx);
-    line[ed->cx] = '\0';
+    wchar_t *line = ed->lines[ed->cy];
+    wchar_t tail[MAX_LINE_LEN];
+    wcscpy(tail, line + ed->cx);
+    line[ed->cx] = L'\0';
 
     for (int y = ed->line_count; y > ed->cy + 1; y--) {
-        snprintf(ed->lines[y], MAX_LINE_LEN, "%s", ed->lines[y - 1]);
+        wcscpy(ed->lines[y], ed->lines[y - 1]);
     }
-    snprintf(ed->lines[ed->cy + 1], MAX_LINE_LEN, "%s", tail);
+    wcscpy(ed->lines[ed->cy + 1], tail);
     ed->line_count++;
     ed->cy++;
     ed->cx = 0;
@@ -241,18 +268,18 @@ static void editor_insert_newline(Editor *ed) {
 static void editor_backspace(Editor *ed) {
     if (editor_delete_selection(ed)) return;
     if (ed->cx > 0) {
-        char *line = ed->lines[ed->cy];
-        int len = (int)strlen(line);
-        memmove(line + ed->cx - 1, line + ed->cx, (size_t)(len - ed->cx + 1));
+        wchar_t *line = ed->lines[ed->cy];
+        int len = (int)wcslen(line);
+        wmemmove(line + ed->cx - 1, line + ed->cx, (size_t)(len - ed->cx + 1));
         ed->cx--;
     } else if (ed->cy > 0) {
-        int prev_len = (int)strlen(ed->lines[ed->cy - 1]);
-        char combined[MAX_LINE_LEN];
-        snprintf(combined, sizeof(combined), "%s%s", ed->lines[ed->cy - 1], ed->lines[ed->cy]);
-        snprintf(ed->lines[ed->cy - 1], MAX_LINE_LEN, "%s", combined);
+        int prev_len = (int)wcslen(ed->lines[ed->cy - 1]);
+        wchar_t combined[MAX_LINE_LEN];
+        swprintf(combined, MAX_LINE_LEN, L"%ls%ls", ed->lines[ed->cy - 1], ed->lines[ed->cy]);
+        wcscpy(ed->lines[ed->cy - 1], combined);
 
         for (int y = ed->cy; y < ed->line_count - 1; y++) {
-            snprintf(ed->lines[y], MAX_LINE_LEN, "%s", ed->lines[y + 1]);
+            wcscpy(ed->lines[y], ed->lines[y + 1]);
         }
         ed->line_count--;
         ed->cy--;
@@ -261,84 +288,114 @@ static void editor_backspace(Editor *ed) {
 }
 
 static void editor_paste(Editor *ed) {
-    if (ed->clipboard[0] == '\0') {
-        editor_set_status(ed, "Clipboard is empty");
+    if (ed->clipboard[0] == L'\0') {
+        editor_set_status(ed, L"クリップボードが空です");
         return;
     }
     if (ed->has_anchor) editor_delete_selection(ed);
 
-    for (const char *p = ed->clipboard; *p != '\0'; p++) {
-        if (*p == '\n') {
+    for (const wchar_t *p = ed->clipboard; *p != L'\0'; p++) {
+        if (*p == L'\n') {
             editor_insert_newline(ed);
         } else {
-            editor_insert_char(ed, *p);
+            editor_insert_wchar(ed, *p);
         }
     }
-    editor_set_status(ed, "Pasted");
+    editor_set_status(ed, L"貼り付けました");
 }
 
-static bool editor_handle_key(Editor *ed, int ch) {
-    if (ch == 17) return false; // Ctrl+Q
-    if (ch == 19) {              // Ctrl+S
-        editor_save(ed);
+static bool editor_handle_key(Editor *ed, int rc, wint_t wch) {
+    if (rc == KEY_CODE_YES) {
+        if (wch == KEY_UP)    { editor_move(ed, -1, 0); return true; }
+        if (wch == KEY_DOWN)  { editor_move(ed, 1, 0);  return true; }
+        if (wch == KEY_LEFT)  { editor_move(ed, 0, -1); return true; }
+        if (wch == KEY_RIGHT) { editor_move(ed, 0, 1);  return true; }
+
+        if (!ed->is_insert && wch == KEY_DC) {
+            if (!editor_delete_selection(ed)) {
+                wchar_t *line = ed->lines[ed->cy];
+                int len = (int)wcslen(line);
+                if (ed->cx < len) {
+                    wmemmove(line + ed->cx, line + ed->cx + 1, (size_t)(len - ed->cx));
+                } else if (ed->cy < ed->line_count - 1) {
+                    wchar_t combined[MAX_LINE_LEN];
+                    swprintf(combined, MAX_LINE_LEN, L"%ls%ls", line, ed->lines[ed->cy + 1]);
+                    wcscpy(line, combined);
+                    for (int y = ed->cy + 1; y < ed->line_count - 1; y++) {
+                        wcscpy(ed->lines[y], ed->lines[y + 1]);
+                    }
+                    ed->line_count--;
+                }
+            }
+            return true;
+        }
+        if (ed->is_insert && wch == KEY_BACKSPACE) {
+            editor_backspace(ed);
+            return true;
+        }
+        if (ed->is_insert && wch == KEY_ENTER) {
+            editor_insert_newline(ed);
+            return true;
+        }
         return true;
     }
 
-    if (ch == KEY_UP)    { editor_move(ed, -1, 0); return true; }
-    if (ch == KEY_DOWN)  { editor_move(ed, 1, 0);  return true; }
-    if (ch == KEY_LEFT)  { editor_move(ed, 0, -1); return true; }
-    if (ch == KEY_RIGHT) { editor_move(ed, 0, 1);  return true; }
-
-    if (ch == 27) { // Esc -> CMD & clear selection
+    // 通常文字 / 制御文字
+    if (wch == 17) return false; // Ctrl+Q
+    if (wch == 19) {              // Ctrl+S
+        editor_save(ed);
+        return true;
+    }
+    if (wch == 27) { // Esc -> CMD & clear selection
         ed->is_insert = false;
         ed->has_anchor = false;
-        editor_set_status(ed, "[CMD] Selection cleared");
+        editor_set_status(ed, L"[CMD] 選択を解除しました");
         return true;
     }
 
     if (!ed->is_insert) {
-        if (ch == 'i') {
+        if (wch == L'i') {
             ed->is_insert = true;
-            editor_set_status(ed, "[INS] Insert mode (Esc for CMD)");
-        } else if (ch == 'q') {
+            editor_set_status(ed, L"[INS] インサートモード（EscでCMDへ）");
+        } else if (wch == L'q') {
             return false;
-        } else if (ch == 'v') {
+        } else if (wch == L'v') {
             editor_toggle_selection(ed);
-        } else if (ch == 'c') {
+        } else if (wch == L'c') {
             editor_copy_selection(ed);
-        } else if (ch == 'x' || ch == KEY_DC) {
+        } else if (wch == L'x') {
             if (!editor_delete_selection(ed)) {
-                char *line = ed->lines[ed->cy];
-                int len = (int)strlen(line);
+                wchar_t *line = ed->lines[ed->cy];
+                int len = (int)wcslen(line);
                 if (ed->cx < len) {
-                    memmove(line + ed->cx, line + ed->cx + 1, (size_t)(len - ed->cx));
+                    wmemmove(line + ed->cx, line + ed->cx + 1, (size_t)(len - ed->cx));
                 } else if (ed->cy < ed->line_count - 1) {
-                    char combined[MAX_LINE_LEN];
-                    snprintf(combined, sizeof(combined), "%s%s", line, ed->lines[ed->cy + 1]);
-                    snprintf(line, MAX_LINE_LEN, "%s", combined);
+                    wchar_t combined[MAX_LINE_LEN];
+                    swprintf(combined, MAX_LINE_LEN, L"%ls%ls", line, ed->lines[ed->cy + 1]);
+                    wcscpy(line, combined);
                     for (int y = ed->cy + 1; y < ed->line_count - 1; y++) {
-                        snprintf(ed->lines[y], MAX_LINE_LEN, "%s", ed->lines[y + 1]);
+                        wcscpy(ed->lines[y], ed->lines[y + 1]);
                     }
                     ed->line_count--;
                 }
             } else {
-                editor_set_status(ed, "Deleted selection");
+                editor_set_status(ed, L"選択範囲を削除しました");
             }
-        } else if (ch == 'p') {
+        } else if (wch == L'p') {
             editor_paste(ed);
         }
         return true;
     }
 
-    // INS mode
-    if (ch == 22) { // Ctrl+V
+    // INS モード
+    if (wch == 22) { // Ctrl+V
         editor_toggle_selection(ed);
-    } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+    } else if (wch == 127 || wch == 8) {
         editor_backspace(ed);
-    } else if (ch == '\n' || ch == '\r' || ch == KEY_ENTER) {
+    } else if (wch == L'\n' || wch == L'\r') {
         editor_insert_newline(ed);
-    } else if (ch >= 32 && ch <= 126) {
-        editor_insert_char(ed, (char)ch);
+    } else if (iswprint(wch) || wch == L'\t') {
+        editor_insert_wchar(ed, (wchar_t)wch);
     }
     return true;
 }
@@ -359,39 +416,60 @@ static void editor_render(const Editor *ed) {
         mvprintw(row, 0, "%4d  ", row + 1);
         attroff(A_DIM);
 
-        const char *line = ed->lines[row];
-        int len = (int)strlen(line);
-        for (int col = 0; col < len && col < text_w; col++) {
+        const wchar_t *line = ed->lines[row];
+        int len = (int)wcslen(line);
+        int col_x = 0;
+
+        for (int idx = 0; idx < len; idx++) {
+            wchar_t wc = line[idx];
+            int cw = char_display_width(wc);
+            if (col_x + cw > text_w) break;
+
             bool in_sel = false;
             if (ed->has_anchor) {
-                Pos p = {row, col};
+                Pos p = {row, idx};
                 if (pos_cmp(s, p) <= 0 && pos_cmp(p, e) < 0) {
                     in_sel = true;
                 }
             }
+
             if (in_sel) attron(A_REVERSE);
-            mvaddch(row, gutter + col, (chtype)line[col]);
+            if (wc == L'\t') {
+                for (int t = 0; t < cw && col_x + t < text_w; t++) {
+                    mvaddch(row, gutter + col_x + t, ' ');
+                }
+            } else {
+                cchar_t cc;
+                wchar_t wbuf[2] = {wc, L'\0'};
+                setcchar(&cc, wbuf, WA_NORMAL, 0, NULL);
+                mvadd_wch(row, gutter + col_x, &cc);
+            }
             if (in_sel) attroff(A_REVERSE);
+
+            col_x += cw;
         }
     }
 
     if (h >= 2) {
         attron(A_REVERSE);
-        mvprintw(h - 2, 0, " %s | SEL:%s | Ln %d, Col %d ",
-                 ed->is_insert ? "INS" : "CMD",
-                 ed->has_anchor ? "ON " : "OFF",
+        mvprintw(h - 2, 0, " %ls | SEL:%ls | Ln %d, Col %d ",
+                 ed->is_insert ? L"INS" : L"CMD",
+                 ed->has_anchor ? L"ON " : L"OFF",
                  ed->cy + 1, ed->cx + 1);
         attroff(A_REVERSE);
-        mvprintw(h - 1, 0, "%.*s", w - 1, ed->status);
+        mvaddnwstr(h - 1, 0, ed->status, (w > 1) ? (w - 1) : 0);
     }
 
     int cur_y = clamp_int(ed->cy, 0, text_h - 1);
-    int cur_x = clamp_int(gutter + ed->cx, gutter, (w > 0) ? w - 1 : 0);
+    int cur_cols = line_cols_up_to(ed->lines[ed->cy], ed->cx);
+    int cur_x = clamp_int(gutter + cur_cols, gutter, (w > 0) ? w - 1 : 0);
     move(cur_y, cur_x);
     refresh();
 }
 
 int main(int argc, char **argv) {
+    setlocale(LC_ALL, "");
+
     Editor ed;
     editor_load(&ed, (argc > 1) ? argv[1] : NULL);
 
@@ -399,12 +477,14 @@ int main(int argc, char **argv) {
     raw();
     noecho();
     keypad(stdscr, TRUE);
-    set_escdelay(25); // Escキーの反応を素早くする
+    set_escdelay(25);
 
     while (true) {
         editor_render(&ed);
-        int ch = getch();
-        if (!editor_handle_key(&ed, ch)) break;
+        wint_t wch = 0;
+        int rc = get_wch(&wch);
+        if (rc == ERR) continue;
+        if (!editor_handle_key(&ed, rc, wch)) break;
     }
 
     endwin();
