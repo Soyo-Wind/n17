@@ -255,17 +255,91 @@ class Editor:
         win.refresh()
         win.getch()
 
+    @staticmethod
+    def split_commands(raw_cmd):
+        """
+        ';' でコマンドを分割する。
+        - 'x;' / 'r;' プレフィックスの後ろのシェルコマンド内（引用符やパイプ等）の ';' は保持する
+          ※ ただし ';x;cmd;save' のように後ろに既知の内部コマンド（save/quit/quit!/copy/paste/del/undo）や
+            別の 'x;' / 'r;' が続く場合はそこで分割できるようにする
+        - クォート（'...' / "..."）内の ';' は分割しない
+        """
+        known_heads = ("save", "quit", "quit!", "copy", "paste", "del", "undo", "x;", "r;")
+        parts = []
+        buf = []
+        in_single = False
+        in_double = False
+        escaped = False
+        i = 0
+        n = len(raw_cmd)
+
+        while i < n:
+            ch = raw_cmd[i]
+            if escaped:
+                buf.append(ch)
+                escaped = False
+                i += 1
+                continue
+            if ch == "\\":
+                buf.append(ch)
+                escaped = True
+                i += 1
+                continue
+            if ch == "'" and not in_double:
+                in_single = not in_single
+                buf.append(ch)
+                i += 1
+                continue
+            if ch == '"' and not in_single:
+                in_double = not in_double
+                buf.append(ch)
+                i += 1
+                continue
+
+            if ch == ";" and not in_single and not in_double:
+                current = "".join(buf).strip()
+                # すでに 'x;' または 'r;' で始まっている場合、残りの先頭が既知のコマンドなら分割する
+                if current.startswith(("x;", "r;")):
+                    rest = raw_cmd[i + 1 :].lstrip()
+                    if any(
+                        rest == h or rest.startswith(h + " ") or rest.startswith(h + ";")
+                        for h in known_heads
+                    ):
+                        if current:
+                            parts.append(current)
+                        buf = []
+                        i += 1
+                        continue
+                    buf.append(ch)
+                    i += 1
+                    continue
+
+                if current:
+                    parts.append(current)
+                buf = []
+                i += 1
+                continue
+
+            buf.append(ch)
+            i += 1
+
+        tail = "".join(buf).strip()
+        if tail:
+            parts.append(tail)
+        return parts
+
     def execute_command(self, stdscr, raw_cmd):
-        cmd = raw_cmd.strip()
-        if not cmd:
+        commands = self.split_commands(raw_cmd)
+        if not commands:
             return True
 
-        if cmd.startswith("x;"):
-            self.run_external_command(stdscr, "x", cmd[2:])
-            return True
-        if cmd.startswith("r;"):
-            self.run_external_command(stdscr, "r", cmd[2:])
-            return True
+        for cmd in commands:
+            keep_running, ok = self._execute_single_command(stdscr, cmd)
+            if not keep_running:
+                return False
+            if not ok:
+                break
+        return True
 
         parts = cmd.split()
         name = parts[0]
