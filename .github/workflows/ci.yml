@@ -14,7 +14,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - name: build
-      run:|
+      run: |
         mkdir artifacts
         clang --target=x86_64-w64-mingw32 -fuse-ld=lld neid.c -o artifacts/neid.exe -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
         cp neid.py artifacts/
