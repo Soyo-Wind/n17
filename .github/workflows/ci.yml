@@ -1,27 +1,29 @@
-name: C/C++ CI
+name: Rust CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 permissions: read-all
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v7
-    - name: build
-      run: |
-        mkdir artifacts
-        clang --target=x86_64-w64-mingw32 -fuse-ld=lld neid.c -o artifacts/neid.exe -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
-        clang neid.c -o artifacts/neid -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
-        cp neid.py artifacts/
-    - name: Upload
-      uses: actions/upload-artifact@v7
-      with:
-        path: artifacts/
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build release binary
+        run: |
+          mkdir -p artifacts
+          cargo build --release
+          cp target/release/neid-ratatui artifacts/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: neid-ratatui-linux-x64
+          path: artifacts/
