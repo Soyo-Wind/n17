@@ -91,6 +91,21 @@ fn calc_gutter_width(line_count: usize) -> usize {
     num_w + 1
 }
 
+fn build_shell_command(cmd_str: &str) -> Command {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", cmd_str]);
+        cmd
+    }
+    #[cfg(not(windows))]
+    {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", cmd_str]);
+        cmd
+    }
+}
+
 #[derive(Clone)]
 struct Snapshot {
     buf: BufferData,
@@ -289,7 +304,8 @@ impl Editor {
         let prefix = self.buf.lines[r1][..b1].to_string();
         let suffix = self.buf.lines[r2][b2..].to_string();
 
-        let rep_lines: Vec<&str> = replacement.split('\n').collect();
+        let normalized = replacement.replace("\r\n", "\n");
+        let rep_lines: Vec<&str> = normalized.split('\n').collect();
         if rep_lines.len() == 1 {
             let one = format!("{}{}{}", prefix, rep_lines[0], suffix);
             self.cursor_col = prefix.chars().count() + rep_lines[0].chars().count();
@@ -480,9 +496,7 @@ impl Editor {
         let _ = disable_raw_mode();
         let _ = execute!(io::stdout(), LeaveAlternateScreen);
 
-        let mut child = match Command::new("/bin/sh")
-            .arg("-c")
-            .arg(cmd_str)
+        let mut child = match build_shell_command(cmd_str)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -531,7 +545,10 @@ impl Editor {
             self.set_status(format!(";x; ok: {}", first_line));
         } else if kind == 'r' {
             self.push_undo();
-            let trimmed = stdout_str.strip_suffix('\n').unwrap_or(&stdout_str);
+            let trimmed = stdout_str
+                .strip_suffix("\r\n")
+                .or_else(|| stdout_str.strip_suffix('\n'))
+                .unwrap_or(&stdout_str);
             self.replace_range(r1, c1, r2, c2, trimmed);
             self.set_status(format!(";r; replaced with '{}'", cmd_str));
         }
@@ -887,7 +904,7 @@ fn truncate_to_width(s: &str, max_w: usize) -> String {
 }
 
 fn trim_ws(s: &str) -> &str {
-    s.trim_matches(|c: char| c.is_ascii_whitespace())
+    s.trim()
 }
 
 fn starts_with_cmd_head(s: &str) -> bool {
@@ -897,7 +914,7 @@ fn starts_with_cmd_head(s: &str) -> bool {
         if let Some(rest) = trimmed.strip_prefix(h) {
             match rest.chars().next() {
                 None => return true,
-                Some(c) if c.is_ascii_whitespace() || c == ';' => return true,
+                Some(c) if c.is_whitespace() || c == ';' => return true,
                 _ => {}
             }
         }
