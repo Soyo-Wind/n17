@@ -1,5 +1,5 @@
 [package]
-name = "neid-ratatui"
+name = "neid-editor"
 version = "0.1.0"
 edition = "2021"
 
