@@ -1,4 +1,4 @@
-name: Build
+name: CI
 
 on:
   push:
@@ -10,35 +10,40 @@ permissions: read-all
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            artifact_name: neid-ratatui-linux-x64
-            bin_name: neid-ratatui
-          - os: macos-latest
-            artifact_name: neid-ratatui-macos
-            bin_name: neid-ratatui
-          - os: windows-latest
-            artifact_name: neid-ratatui-windows-x64
-            bin_name: neid-ratatui.exe
-
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Build release binary
-        shell: bash
+      - name: Install cross-compilation toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 zig
+          cargo install --locked cargo-zigbuild
+          rustup target add \
+            x86_64-unknown-linux-gnu \
+            x86_64-pc-windows-gnu \
+            aarch64-apple-darwin \
+            x86_64-apple-darwin
+
+      - name: Build Linux & Windows binaries
         run: |
           mkdir -p artifacts
-          cargo build --release
-          cp "target/release/${{ matrix.bin_name }}" "artifacts/${{ matrix.bin_name }}"
+          cargo build --release --target x86_64-unknown-linux-gnu
+          cargo build --release --target x86_64-pc-windows-gnu
+          cp target/x86_64-unknown-linux-gnu/release/neid-ratatui artifacts/neid-ratatui-linux-x64
+          cp target/x86_64-pc-windows-gnu/release/neid-ratatui.exe artifacts/neid-ratatui-windows-x64.exe
 
-      - name: Upload artifact
+      - name: Build macOS binaries (via cargo-zigbuild)
+        run: |
+          cargo zigbuild --release --target aarch64-apple-darwin
+          cargo zigbuild --release --target x86_64-apple-darwin
+          cp target/aarch64-apple-darwin/release/neid-ratatui artifacts/neid-ratatui-macos-arm64
+          cp target/x86_64-apple-darwin/release/neid-ratatui artifacts/neid-ratatui-macos-x64
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact_name }}
+          name: neid-ratatui-binaries
           path: artifacts/
