@@ -1,4 +1,4 @@
-name: Rust CI
+name: Build
 
 on:
   push:
@@ -10,26 +10,35 @@ permissions: read-all
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact_name: neid-ratatui-linux-x64
+            bin_name: neid-ratatui
+          - os: macos-latest
+            artifact_name: neid-ratatui-macos
+            bin_name: neid-ratatui
+          - os: windows-latest
+            artifact_name: neid-ratatui-windows-x64
+            bin_name: neid-ratatui.exe
+
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Add Windows target & MinGW
-        run: |
-          sudo apt-get update && sudo apt-get install -y mingw-w64
-          rustup target add x86_64-pc-windows-gnu
 
-      - name: Build Linux & Windows binaries
+      - name: Build release binary
+        shell: bash
         run: |
           mkdir -p artifacts
           cargo build --release
-          cargo build --release --target x86_64-pc-windows-gnu
-          cp target/release/neid-ratatui artifacts/
-          cp target/x86_64-pc-windows-gnu/release/neid-ratatui.exe artifacts/
+          cp "target/release/${{ matrix.bin_name }}" "artifacts/${{ matrix.bin_name }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: neid-ratatui-linux-x64
+          name: ${{ matrix.artifact_name }}
           path: artifacts/
