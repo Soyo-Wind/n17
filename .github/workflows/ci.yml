@@ -1,0 +1,24 @@
+name: C/C++ CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: build
+      run:|
+        mkdir artifacts
+        clang --target=x86_64-w64-mingw32 -fuse-ld=lld neid.c -o artifacts/neid.exe -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
+        cp neid.py artifacts/
+    - name: Upload
+      uses: actions/upload-artifact@v7
+      with:
+        path: artifacts/
