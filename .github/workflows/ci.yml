@@ -17,6 +17,7 @@ jobs:
       run: |
         mkdir artifacts
         clang --target=x86_64-w64-mingw32 -fuse-ld=lld neid.c -o artifacts/neid.exe -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
+        clang neid.c -o artifacts/neid -O3 -flto -Wall -Wextra -D_XOPEN_SOURCE_EXTENDED  -lncursesw
         cp neid.py artifacts/
     - name: Upload
       uses: actions/upload-artifact@v7
