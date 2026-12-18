@@ -32,15 +32,15 @@ jobs:
           mkdir -p artifacts
           cargo build --release --target x86_64-unknown-linux-gnu
           cargo build --release --target x86_64-pc-windows-gnu
-          cp target/x86_64-unknown-linux-gnu/release/neid-ratatui artifacts/neid-ratatui-linux-x64
-          cp target/x86_64-pc-windows-gnu/release/neid-ratatui.exe artifacts/neid-ratatui-windows-x64.exe
+          cp target/x86_64-unknown-linux-gnu/release/neid-editor artifacts/neid-editor-linux-x64
+          cp target/x86_64-pc-windows-gnu/release/neid-editor.exe artifacts/neid-editor-windows-x64.exe
 
       - name: Build macOS binaries (via cargo-zigbuild)
         run: |
           cargo zigbuild --release --target aarch64-apple-darwin
           cargo zigbuild --release --target x86_64-apple-darwin
-          cp target/aarch64-apple-darwin/release/neid-ratatui artifacts/neid-ratatui-macos-arm64
-          cp target/x86_64-apple-darwin/release/neid-ratatui artifacts/neid-ratatui-macos-x64
+          cp target/aarch64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-arm64
+          cp target/x86_64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-x64
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
