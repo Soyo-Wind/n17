@@ -32,7 +32,6 @@ jobs:
           cargo build --release --target x86_64-unknown-linux-gnu
           cargo build --release --target x86_64-pc-windows-gnu
           cp target/x86_64-unknown-linux-gnu/release/neid artifacts/neid-linux-x64
-          cp target/aarch64-unknown-linux-gnu/release/neid artifacts/neid-linux-arm64
           cp target/x86_64-pc-windows-gnu/release/neid.exe artifacts/neid-x64.exe
 
       - name: Build arm64 binaries
