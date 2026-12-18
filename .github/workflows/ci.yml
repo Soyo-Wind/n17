@@ -23,6 +23,7 @@ jobs:
           cargo install --locked cargo-zigbuild
           rustup target add \
             x86_64-unknown-linux-gnu \
+            aarch64-unknown-linux-gnu \
             x86_64-pc-windows-gnu \
             aarch64-apple-darwin
 
@@ -30,18 +31,20 @@ jobs:
         run: |
           mkdir -p artifacts
           cargo build --release --target x86_64-unknown-linux-gnu
+          cargo build --release --target aarch64-unknown-linux-gnu
           cargo build --release --target x86_64-pc-windows-gnu
-          cp target/x86_64-unknown-linux-gnu/release/neid-editor artifacts/neid-editor-linux-x64
-          cp target/x86_64-pc-windows-gnu/release/neid-editor.exe artifacts/neid-editor-windows-x64.exe
+          cp target/x86_64-unknown-linux-gnu/release/neid-editor artifacts/neid-linux-x64
+          cp target/aarch64-unknown-linux-gnu/release/neid-editor artifacts/neid-linux-arm64
+          cp target/x86_64-pc-windows-gnu/release/neid-editor.exe artifacts/neid-x64.exe
 
       - name: Build macOS target
         run: |
           # macOS binary uses cargo-zigbuild
           cargo zigbuild --release --target aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-arm64
+          cp target/aarch64-apple-darwin/release/neid-editor artifacts/neid-macos-arm64
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: neid-ratatui-binaries
+          name: neid-binaries
           path: artifacts/
