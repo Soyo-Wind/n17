@@ -24,8 +24,7 @@ jobs:
           rustup target add \
             x86_64-unknown-linux-gnu \
             x86_64-pc-windows-gnu \
-            aarch64-apple-darwin \
-            aarch64-apple-ios
+            aarch64-apple-darwin
 
       - name: Build Linux & Windows binaries
         run: |
@@ -35,15 +34,11 @@ jobs:
           cp target/x86_64-unknown-linux-gnu/release/neid-editor artifacts/neid-editor-linux-x64
           cp target/x86_64-pc-windows-gnu/release/neid-editor.exe artifacts/neid-editor-windows-x64.exe
 
-      - name: Build macOS & iOS targets
+      - name: Build macOS target
         run: |
           # macOS binary uses cargo-zigbuild
           cargo zigbuild --release --target aarch64-apple-darwin
           cp target/aarch64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-arm64
-
-          # iOS staticlib uses standard cargo rustc (no external linker needed)
-          cargo rustc --release --target aarch64-apple-ios --crate-type=staticlib
-          cp target/aarch64-apple-ios/release/libneid_editor.a artifacts/libneid-editor-ios-arm64.a
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
