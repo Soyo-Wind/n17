@@ -38,7 +38,7 @@ jobs:
       - name: Build macOS & iOS binaries (via cargo-zigbuild)
         run: |
           cargo zigbuild --release --target aarch64-apple-darwin
-          cargo zigbuild --release --target aarch64-apple-ios --crate-type=staticlib
+          RUSTFLAGS="--crate-type=staticlib" cargo zigbuild --release --target aarch64-apple-ios
           cp target/aarch64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-arm64
           cp target/aarch64-apple-ios/release/neid-editor artifacts/neid-editor-ios-arm64
 
