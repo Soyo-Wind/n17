@@ -25,7 +25,7 @@ jobs:
             x86_64-unknown-linux-gnu \
             x86_64-pc-windows-gnu \
             aarch64-apple-darwin \
-            x86_64-apple-darwin
+            aarch64-apple-ios
 
       - name: Build Linux & Windows binaries
         run: |
@@ -35,12 +35,12 @@ jobs:
           cp target/x86_64-unknown-linux-gnu/release/neid-editor artifacts/neid-editor-linux-x64
           cp target/x86_64-pc-windows-gnu/release/neid-editor.exe artifacts/neid-editor-windows-x64.exe
 
-      - name: Build macOS binaries (via cargo-zigbuild)
+      - name: Build macOS & iOS binaries (via cargo-zigbuild)
         run: |
           cargo zigbuild --release --target aarch64-apple-darwin
-          cargo zigbuild --release --target x86_64-apple-darwin
+          cargo zigbuild --release --target aarch64-apple-ios
           cp target/aarch64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-arm64
-          cp target/x86_64-apple-darwin/release/neid-editor artifacts/neid-editor-macos-x64
+          cp target/aarch64-apple-ios/release/neid-editor artifacts/neid-editor-ios-arm64
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
