@@ -20,15 +20,15 @@ jobs:
       - name: Build amd64 binaries
         run: |
           mkdir -p artifacts
-          cargo build --release --target x86_64-unknown-linux-gnu
-          cargo build --release --target x86_64-pc-windows-gnu
+          cargo build --release --target x86_64-unknown-linux-musl
+          cargo build --release --target x86_64-pc-windows-musl
           cp target/x86_64-unknown-linux-gnu/release/neid artifacts/neid-linux-x64
           cp target/x86_64-pc-windows-gnu/release/neid.exe artifacts/neid-x64.exe
 
       - name: Build arm64 binaries
         run: |
           cargo zigbuild --release --target aarch64-apple-darwin
-          cargo zigbuild --release --target aarch64-unknown-linux-gnu
+          cargo zigbuild --release --target aarch64-unknown-linux-musl
           cp target/aarch64-apple-darwin/release/neid artifacts/neid-macos-arm64
           cp target/aarch64-unknown-linux-gnu/release/neid artifacts/neid-linux-arm64
 
