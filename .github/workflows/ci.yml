@@ -1,6 +1,12 @@
 name: CI
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - src/main.rs
+      - .github/workflows/ci.yml
   pull_request:
     branches: ["main"]
   workflow_dispatch: 
@@ -21,7 +27,7 @@ jobs:
         run: |
           mkdir -p artifacts
           cargo build --release --target x86_64-unknown-linux-musl
-          cargo build --release --target x86_64-pc-windows-musl
+          cargo build --release --target x86_64-pc-windows-msvc
           cp target/x86_64-unknown-linux-gnu/release/neid artifacts/neid-linux-x64
           cp target/x86_64-pc-windows-gnu/release/neid.exe artifacts/neid-x64.exe
 
