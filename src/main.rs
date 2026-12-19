@@ -124,7 +124,7 @@ enum InputMode {
 struct Editor {
     buf: BufferData,
     filepath: Option<String>,
-    is_insert: bool, // false = CMD, true = INS
+    is_edit: bool, // false = NORM, true = EDIT
     cursor_row: usize,
     cursor_col: usize, // UTF-8文字数単位
     has_anchor: bool,
@@ -154,7 +154,7 @@ impl Editor {
         Self {
             buf,
             filepath,
-            is_insert: false,
+            is_edit: false,
             cursor_row: 0,
             cursor_col: 0,
             has_anchor: false,
@@ -455,13 +455,13 @@ impl Editor {
         }
     }
 
-    fn save_file(&mut self, arg: Option<&str>) -> bool {
+    fn write_file(&mut self, arg: Option<&str>) -> bool {
         let target = match arg {
             Some(p) if !p.is_empty() => p.to_string(),
             _ => match &self.filepath {
                 Some(p) => p.clone(),
                 None => {
-                    self.set_status("No filename. Use ';save <path>'.");
+                    self.set_status("No filename. Use ';write <path>'.");
                     return false;
                 }
             },
@@ -474,13 +474,13 @@ impl Editor {
         }
 
         if let Err(e) = fs::write(&target, content) {
-            self.set_status(format!("Save failed: {}", e));
+            self.set_status(format!("Write failed: {}", e));
             return false;
         }
 
         self.filepath = Some(target.clone());
         self.dirty = false;
-        self.set_status(format!("Saved to {}", target));
+        self.set_status(format!("Wrote to {}", target));
         true
     }
 
@@ -575,16 +575,16 @@ impl Editor {
         };
 
         match head {
-            "save" => {
-                if self.save_file(arg) {
+            "write" => {
+                if self.write_file(arg) {
                     0
                 } else {
                     1
                 }
             }
-            "quit" | "quit!" => {
-                if self.dirty && head != "quit!" {
-                    self.set_status("Unsaved changes! Use ';quit!' to discard or ';save' first.");
+            "quit" | "fquit" => {
+                if self.dirty && head != "fquit" {
+                    self.set_status("Unwrited changes! Use ';fquit' to discard or ';write' first.");
                     1
                 } else {
                     2
@@ -634,6 +634,10 @@ impl Editor {
                 self.do_undo();
                 0
             }
+            "edit" if !self.is_edit && !selecting => {
+                self.is_edit = true;
+                0
+            }
             _ => {
                 self.set_status(format!("Unknown command: {}", head));
                 1
@@ -664,7 +668,7 @@ impl Editor {
                     self.set_status("Command canceled (^C).");
                 }
                 InputMode::Normal => {
-                    self.set_status("Use ';quit' or ';quit!' to exit.");
+                    self.set_status("Use ';quit' or ';fquit' to exit.");
                 }
             }
             return;
@@ -697,30 +701,25 @@ impl Editor {
                 let selecting = key.modifiers.contains(KeyModifiers::SHIFT);
                 match key.code {
                     KeyCode::Char(';')
-                        if !self.is_insert && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+                        if !self.is_edit && !key.modifiers.contains(KeyModifiers::CONTROL) =>
                     {
                         self.mode = InputMode::CommandPrompt(String::new());
                     }
                     KeyCode::Esc => {
-                        if self.is_insert {
-                            self.is_insert = false;
-                            self.set_status("CMD mode");
+                        if self.is_edit {
+                            self.is_edit = false;
                         } else {
                             self.has_anchor = false;
                         }
-                    }
-                    KeyCode::Char('i') if !self.is_insert && !selecting => {
-                        self.is_insert = true;
-                        self.set_status("INS mode");
                     }
                     KeyCode::Up => self.move_cursor(-1, 0, selecting),
                     KeyCode::Down => self.move_cursor(1, 0, selecting),
                     KeyCode::Left => self.move_cursor(0, -1, selecting),
                     KeyCode::Right => self.move_cursor(0, 1, selecting),
-                    KeyCode::Enter if self.is_insert => self.insert_newline(),
-                    KeyCode::Backspace if self.is_insert => self.do_backspace(),
-                    KeyCode::Delete if self.is_insert => self.do_delete_forward(),
-                    KeyCode::Char(c) if self.is_insert => {
+                    KeyCode::Enter if self.is_edit => self.insert_newline(),
+                    KeyCode::Backspace if self.is_edit => self.do_backspace(),
+                    KeyCode::Delete if self.is_edit => self.do_delete_forward(),
+                    KeyCode::Char(c) if self.is_edit => {
                         if !key.modifiers.contains(KeyModifiers::CONTROL)
                             && !key.modifiers.contains(KeyModifiers::ALT)
                         {
@@ -840,7 +839,7 @@ impl Editor {
 
         frame.render_widget(Paragraph::new(lines).block(Block::default()), text_area);
 
-        let mode_str = if self.is_insert { "INS" } else { "CMD" };
+        let mode_str = if self.is_edit { "EDIT" } else { "NORM" };
         let path_str = self.filepath.as_deref().unwrap_or("[No Name]");
         let dirty_str = if self.dirty { "*" } else { "" };
         let status_full = format!(
@@ -909,7 +908,7 @@ fn trim_ws(s: &str) -> &str {
 
 fn starts_with_cmd_head(s: &str) -> bool {
     let trimmed = trim_ws(s);
-    let heads = ["save", "quit!", "quit", "copy", "paste", "del", "undo", "x;", "r;"];
+    let heads = ["write", "fquit", "quit", "copy", "paste", "del", "undo", "edit", "x;", "r;"];
     for h in heads {
         if let Some(rest) = trimmed.strip_prefix(h) {
             match rest.chars().next() {
