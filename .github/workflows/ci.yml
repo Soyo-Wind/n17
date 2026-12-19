@@ -33,10 +33,11 @@ jobs:
 
       - name: Build arm64 binaries
         run: |
+          rustup target add aarch64-unknown-linux-musl
           cargo zigbuild --release --target aarch64-apple-darwin
           cargo zigbuild --release --target aarch64-unknown-linux-musl
           cp target/aarch64-apple-darwin/release/neid artifacts/neid-macos-arm64
-          cp target/aarch64-unknown-linux-gnu/release/neid artifacts/neid-linux-arm64
+          cp target/aarch64-unknown-linux-musl/release/neid artifacts/neid-linux-arm64
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
