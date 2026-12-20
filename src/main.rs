@@ -63,6 +63,7 @@ fn handle_key(editor: &mut Editor, code: KeyCode, modifiers: KeyModifiers) {
             KeyCode::Enter => {
                 let cmd = buf.clone();
                 editor.mode = InputMode::Normal;
+                command::execute_command(editor, &cmd);
                 editor.set_status(format!("Command: {}", cmd));
             }
             _ => {}
