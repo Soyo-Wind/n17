@@ -29,6 +29,20 @@ impl BufferData {
         Ok(Self { lines })
     }
 
+    pub fn from_text(content: &str) -> Self {
+        let mut lines: Vec<String> = content
+            .split('\n')
+            .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
+            .collect();
+        if content.ends_with('\n') && lines.last().is_some_and(|s| s.is_empty()) {
+            lines.pop();
+        }
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+        Self { lines }
+    }
+
     pub fn char_len(&self, row: usize) -> usize {
         self.lines.get(row).map_or(0, |s| s.chars().count())
     }
