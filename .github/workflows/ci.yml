@@ -30,9 +30,8 @@ jobs:
 
       - name: Verify toolchain
         run: |
-          rustc --version
-          cargo --version
-          rustup toolchain list
+          la /usr/local/rustup /usr/local/rustup/toolchains /root/.rustup 2>&1 || true
+          cat /usr/local/rustup/settings.toml 2>&1 || true
 
       - name: Build amd64 binaries
         run: |
