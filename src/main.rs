@@ -634,7 +634,7 @@ impl Editor {
                 self.do_undo();
                 0
             }
-            "edit" if !self.is_edit && !key.modifiers.contains(KeyModifiers::SHIFT) => {
+            "edit" if !self.is_edit => {
                 self.is_edit = true;
                 0
             }
