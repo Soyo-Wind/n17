@@ -133,4 +133,41 @@ impl Editor {
         }
         true
     }
+
+    pub fn selected_text(&self) -> Option<String> {
+        let (r1, c1, r2, c2) = self.selection()?;
+        Some(self.extract_text(r1, c1, r2, c2))
+    }
+
+    pub fn apply_stdout_to_editor(
+        &mut self,
+        cmd_str: &str,
+        stdout: &str,
+        stderr: &str,
+        code: i32,
+        had_selection: bool,
+    ) {
+        self.push_undo();
+
+        if had_selection {
+            if let Some((r1, c1, r2, c2)) = self.selection() {
+                self.replace_range(r1, c1, r2, c2, stdout);
+            }
+        } else {
+            self.buf = BufferData::from_text(stdout);
+            self.cursor_row = 0;
+            self.cursor_col = 0;
+            self.scroll_row = 0;
+            self.scroll_col = 0;
+            self.has_anchor = false;
+            self.dirty = true;
+        }
+
+        let err_note = if stderr.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" | stderr: {}", stderr.trim())
+        };
+        self.set_status(format!("x;{} (exit {}){}", cmd_str, code, err_note));
+    }
 }
