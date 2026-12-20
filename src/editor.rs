@@ -170,4 +170,88 @@ impl Editor {
         };
         self.set_status(format!("x;{} (exit {}){}", cmd_str, code, err_note));
     }
+
+    pub fn extract_text(&self, r1: usize, c1: usize, r2: usize, c2: usize) -> String {
+        let mut out = String::new();
+        for r in r1..=r2 {
+            let Some(line) = self.buf.lines.get(r) else {
+                continue;
+            };
+            let clen = self.buf.char_len(r);
+            let start_c = if r == r1 { c1.min(clen) } else { 0 };
+            let end_c = if r == r2 { c2.min(clen) } else { clen };
+            let b_start = self.buf.char_to_byte_idx(r, start_c);
+            let b_end = self.buf.char_to_byte_idx(r, end_c);
+            if b_end > b_start {
+                out.push_str(&line[b_start..b_end]);
+            }
+            if r < r2 {
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    pub fn replace_range(
+        &mut self,
+        r1: usize,
+        mut c1: usize,
+        r2: usize,
+        mut c2: usize,
+        replacement: &str,
+    ) {
+        if self.buf.lines.is_empty() {
+            self.buf.lines.push(String::new());
+        }
+        let max_row = self.buf.lines.len() - 1;
+        let r1 = r1.min(max_row);
+        let r2 = r2.min(max_row);
+
+        let cl1 = self.buf.char_len(r1);
+        let cl2 = self.buf.char_len(r2);
+        c1 = c1.min(cl1);
+        c2 = c2.min(cl2);
+
+        let b1 = self.buf.char_to_byte_idx(r1, c1);
+        let b2 = self.buf.char_to_byte_idx(r2, c2);
+
+        let prefix = self.buf.lines[r1][..b1].to_string();
+        let suffix = self.buf.lines[r2][b2..].to_string();
+
+        let normalized = replacement.replace("\r\n", "\n");
+        let rep_lines: Vec<&str> = normalized.split('\n').collect();
+
+        if rep_lines.len() == 1 {
+            let one = format!("{}{}{}", prefix, rep_lines[0], suffix);
+            self.cursor_col = prefix.chars().count() + rep_lines[0].chars().count();
+            self.cursor_row = r1;
+            self.buf.lines[r1] = one;
+        } else {
+            let first_joined = format!("{}{}", prefix, rep_lines[0]);
+            let last_joined = format!("{}{}", rep_lines[rep_lines.len() - 1], suffix);
+            let last_col = rep_lines[rep_lines.len() - 1].chars().count();
+
+            self.buf.lines[r1] = first_joined;
+            for r in (r1 + 1..=r2).rev() {
+                self.buf.lines.remove(r);
+            }
+
+            let mut inserted: Vec<String> = rep_lines[1..rep_lines.len() - 1]
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect();
+            inserted.push(last_joined);
+
+            for (offset, s) in inserted.into_iter().enumerate() {
+                self.buf.lines.insert(r1 + 1 + offset, s);
+            }
+
+            self.cursor_row = r1 + rep_lines.len() - 1;
+            self.cursor_col = last_col;
+        }
+
+        self.has_anchor = false;
+        self.dirty = true;
+        self.clamp_cursor();
+    }
 }
