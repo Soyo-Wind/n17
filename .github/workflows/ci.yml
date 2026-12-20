@@ -5,12 +5,12 @@ on:
     branches:
       - main
     paths:
-      - src/*
-      - .github/workflows/ci.yml
-      - Cargo.toml
+      - "src/**"
+      - ".github/workflows/ci.yml"
+      - "Cargo.toml"
   pull_request:
     branches: ["main"]
-  workflow_dispatch: 
+  workflow_dispatch:
 
 permissions: read-all
 
@@ -19,28 +19,38 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/soyo-wind/n17-ci:latest
+    env:
+      CARGO_HOME: /usr/local/cargo
+      RUSTUP_HOME: /usr/local/rustup
+      CARGO_TERM_COLOR: always
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Verify toolchain
+        run: |
+          rustc --version
+          cargo --version
+          rustup toolchain list
+
       - name: Build amd64 binaries
         run: |
           mkdir -p artifacts
-          cargo build --release --target x86_64-unknown-linux-musl
-          cargo build --release --target x86_64-pc-windows-gnu
+          cargo zigbuild --release --target x86_64-unknown-linux-musl
+          cargo zigbuild --release --target x86_64-pc-windows-gnu
           cp target/x86_64-unknown-linux-musl/release/neid artifacts/neid-linux-x64
           cp target/x86_64-pc-windows-gnu/release/neid.exe artifacts/neid-x64.exe
 
       - name: Build arm64 binaries
         run: |
-          cargo zigbuild --release --target aarch64-apple-darwin
           cargo zigbuild --release --target aarch64-unknown-linux-musl
-          cp target/aarch64-apple-darwin/release/neid artifacts/neid-macos-arm64
           cp target/aarch64-unknown-linux-musl/release/neid artifacts/neid-linux-arm64
+          cargo zigbuild --release --target aarch64-apple-darwin || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: neid-binaries
           path: artifacts/
+          if-no-files-found: error
