@@ -5,8 +5,9 @@ on:
     branches:
       - main
     paths:
-      - src/main.rs
+      - src/
       - .github/workflows/ci.yml
+      - Cargo.toml
   pull_request:
     branches: ["main"]
   workflow_dispatch: 
